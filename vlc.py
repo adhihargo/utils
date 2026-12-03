@@ -1,5 +1,6 @@
 import argparse
 import configparser
+import importlib
 import logging
 import os
 import socket
@@ -8,8 +9,14 @@ import tkinter as tk
 from configparser import ConfigParser
 from functools import partial
 
+try:
+    psutil = importlib.import_module('psutil')
+except ImportError:
+    psutil = None
+
+DEFAULT_VLC_PORT = 4212
 CONFIG_PATH = os.path.join(os.path.dirname(__file__), "vlc.cfg")
-CONFIG_DEFAULTS = {"main": {"port": 4212}}
+CONFIG_DEFAULTS = {"main": {"port": DEFAULT_VLC_PORT}}
 
 logger = logging.getLogger(os.path.splitext(os.path.basename(__file__))[0])
 
@@ -80,6 +87,8 @@ def get_parser(config):
                         help="Setting up port also edits config")
     parser.add_argument("-r", "--run", action="store_true",
                         help="Optionally run VLC listening to configured port if none detected")
+    parser.add_argument("-R", "--raise", dest="raise_", action="store_true",
+                        help="Raise VLC window listening to configured port. Assumes -r/--run option.")
     parser.add_argument("files", metavar="FILE", nargs="*",
                         help="Files to enqueue in VLC playlist")
     parser.add_argument("-G", "--gui", action="store_true",
@@ -89,7 +98,7 @@ def get_parser(config):
 
 def get_parser_base(config):
     parser = argparse.ArgumentParser()
-    env_port = int(os.getenv("VLC_TARGET_PORT", 4212))
+    env_port = int(os.getenv("VLC_TARGET_PORT", DEFAULT_VLC_PORT))
     if config:
         config_port = int(config["main"].get("port", env_port))
         _port_opts_str = config["main"].get("opts", None)
@@ -149,10 +158,33 @@ def handle_spb_port_keys(window: ConfigWindow, event: tk.Event):
         handle_accept(window)
 
 
+def get_vlc_pid(vlc_port):
+    p_pid = -1
+    if psutil:
+        for pinfo in psutil.process_iter("pid name  cmdline".split()):
+            if pinfo.name() != "vlc.exe":
+                continue
+            p_cmdline_list = pinfo.cmdline()
+            p_rc_arg = next((arg for arg in p_cmdline_list if arg.startswith("--rc-host")), None)
+            if p_rc_arg:
+                p_port = int(p_rc_arg.rsplit(":", 1)[1])
+            else:
+                p_port = DEFAULT_VLC_PORT
+
+            if p_port == vlc_port:
+                p_pid = pinfo.pid
+                break
+    else:
+        logger.error("Feature needs `psutil` module")
+    return p_pid
+
+
 def main():
     config = get_config()
     parser = get_parser(config)
     args = parser.parse_args()
+    if args.raise_:
+        args.run = True
     vlc_port = args.port
     if args.config:
         config_writer = ConfigWriter(config)
@@ -174,6 +206,7 @@ def main():
             config_writer["geometry"] = window.location_str
 
     vlc_address = ("localhost", vlc_port)
+    vlc_new_run = False
     if args.run:
         vlc_dir = os.getenv("PATH_VLC", None)
         vlc_path = os.path.join(vlc_dir, "vlc.exe") if vlc_dir else ""
@@ -181,6 +214,13 @@ def main():
             logger.info("Running VLC on port {}".format(vlc_port))
             cmd_str = [vlc_path, "--extraintf", "rc", "--rc-quiet", "--rc-host=127.0.0.1:{}".format(vlc_port)]
             _ = subprocess.Popen(cmd_str, creationflags=subprocess.DETACHED_PROCESS)
+            vlc_new_run = True
+    if args.raise_ and not vlc_new_run:
+        p_pid = get_vlc_pid(vlc_port)
+        if p_pid >= 0:
+            logger.info("Found VLC process with PID {}".format(p_pid))
+            cmd_str = ["nircmd", "win", "activate", "process", "/{}".format(p_pid)]
+            _ = subprocess.Popen(cmd_str)
 
     vlc_cmd_pattern = "{}\r\n" if args.command else "enqueue {}\r\n"
     timeout = 20 if args.run else 1
