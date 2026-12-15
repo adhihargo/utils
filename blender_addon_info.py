@@ -43,7 +43,11 @@ def extract_bl_info(file_obj) -> dict:
         logger.error("File have no bl_info structure")
         return {}
 
-    bl_info = eval(bl_info_str)
+    try:
+        bl_info = eval(bl_info_str)
+    except SyntaxError:
+        logger.error("Evaluation error: {}".format(bl_info_str))
+        bl_info = {}
     filtered_bl_info = {k: v for k, v in bl_info.items() if k in "author blender description location name version"}
     return filtered_bl_info
 
@@ -52,8 +56,7 @@ def extract_manifest(sf):
     manifest = toml.loads(sf.read().decode("utf-8"))
     filtered_manifest = {k: v for k, v in manifest.items()
                          if k in "id name tags tagline blender_version_min version".split()}
-    # return filtered_manifest
-    return manifest
+    return filtered_manifest
 
 
 def print_bl_info(path_string, bl_info):
