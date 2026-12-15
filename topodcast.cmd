@@ -13,7 +13,7 @@ IF 'x%PATH_PODCAST%'=='x' (
 	GOTO :exit
 )
 
-SETLOCAL
+SETLOCAL ENABLEDELAYEDEXPANSION
 :loop
 IF NOT 'x%1'=='x' (
 	IF '%~x1'=='.jpg' (
@@ -30,7 +30,6 @@ IF NOT 'x%1'=='x' (
 		SET VIDEO_SHORT="%~s1"
 	)
 
-	SETLOCAL ENABLEDELAYEDEXPANSION
 	IF NOT 'x!COVER!'=='x' IF NOT 'x!VIDEO!'=='x' (
 		ECHO VIDEO: !VIDEO!
 		ECHO COVER: !COVER!
@@ -38,6 +37,8 @@ IF NOT 'x%1'=='x' (
 			SET VIDEO_DIR=%%~dpI
 			SET VIDEO_BASE=%%~nI
 		)
+
+		IF NOT EXIST !VIDEO! GOTO :loop_cleanup
 
 		move !COVER_SHORT! "!VIDEO_DIR!\cover.jpeg"
 		IF ERRORLEVEL 1 GOTO :loop_cleanup
@@ -53,7 +54,6 @@ IF NOT 'x%1'=='x' (
 		SET COVER=
 		SET VIDEO=
 	)
-	ENDLOCAL
 	SHIFT /1
 
 	GOTO :loop
