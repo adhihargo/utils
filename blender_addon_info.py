@@ -1,3 +1,4 @@
+import ast
 import logging
 import os
 import sys
@@ -25,6 +26,9 @@ def tokenize_bl_info(file_obj):
             if t.string == "=" and capture_level == 0:
                 capture_level = 1
                 continue
+            # Ignore braces in unrelated expressions before the assignment.
+            if capture_level < 1:
+                continue
             if t.string == "{":
                 capture_level += 1
             if t.string == "}":
@@ -44,8 +48,8 @@ def extract_bl_info(file_obj) -> dict:
         return {}
 
     try:
-        bl_info = eval(bl_info_str)
-    except SyntaxError:
+        bl_info = ast.literal_eval(bl_info_str)
+    except (SyntaxError, ValueError):
         logger.error("Evaluation error: {}".format(bl_info_str))
         bl_info = {}
     filtered_bl_info = {k: v for k, v in bl_info.items() if k in "author blender description location name version"}
